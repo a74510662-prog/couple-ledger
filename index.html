@@ -1092,6 +1092,7 @@ function scheduleAutoFinish(){
 }
 function finishVoice(parse){
   if(!wantListening && !listening) return;
+  try{ sessionStorage.setItem("voiceUsed","1"); }catch(e){}
   wantListening=false;
   clearVoiceTimers();
   var text=(finalTranscript||interimTranscript).trim();
@@ -1203,6 +1204,7 @@ function startRecognition(isRetry){
 }
 $("micBtn").addEventListener("click",function(){
   if(wantListening){ finishVoice(true); return; }
+  try{ if(sessionStorage.getItem("voiceUsed")){ sessionStorage.removeItem("voiceUsed"); location.reload(); return; } }catch(e){}
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){
     setVoiceStatus("這個瀏覽器不支援語音辨識，請用打字，或點輸入框用鍵盤的語音輸入");
