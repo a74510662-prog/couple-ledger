@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v19 12/16）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v20 12/16）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1076,7 +1076,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v19 12/16", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v20 12/16", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
@@ -2344,14 +2344,11 @@ function syncNow(opts){
     if(typeof unstickFlip==="function") unstickFlip();
     renderAll();
     /* 顯示雲端傳回幾筆，方便確認連到的是不是同一本帳 */
-    setSyncStatus("ok","已同步 "+fmtClock(syncState.last)+"・雲端 "+lastCloudOk+" 筆"
-      +(lastCloudRange?"（"+lastCloudRange+"）":"")
-      +(lastCloudRaw>lastCloudOk?"，"+(lastCloudRaw-lastCloudOk)+" 筆讀不懂":"")
-      +"・本機 "+state.entries.length+" 筆，這頁 "+(typeof currentEntryDate==="function"?currentEntryDate():todayKey()).slice(5).replace("-","/")+" 有 "+state.entries.filter(function(e){ return e.date===(typeof currentEntryDate==="function"?currentEntryDate():todayKey()); }).length+" 筆"
-      +(Object.keys(syncState.del).length?"・待刪 "+Object.keys(syncState.del).length:"")
-      +(Object.keys(syncState.up).length?"・待傳 "+Object.keys(syncState.up).length:"")
-      +(lastCloudSample?"｜"+lastCloudSample:"")
-      +"｜本機日期 "+(function(){ var k=state.entries.map(function(e){ return String(e.date); }).sort(); return k.length?k[0]+(k[k.length-1]!==k[0]?"～"+k[k.length-1]:""):"無"; })());
+    var unread=lastCloudRaw>lastCloudOk?lastCloudRaw-lastCloudOk:0;
+    var pending=Object.keys(syncState.up).length+Object.keys(syncState.del).length;
+    setSyncStatus("ok","已同步 "+fmtClock(syncState.last)+"・"+state.entries.length+" 筆"
+      +(unread?"・"+unread+" 筆讀不懂":"")
+      +(pending?"・"+pending+" 筆待同步":""));
     return {ok:true};
   }).catch(function(err){
     var code=(err&&err.code)?err.code:"network";
