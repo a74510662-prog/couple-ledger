@@ -2035,7 +2035,7 @@ function mergeCloud(records){
   state.entries.forEach(function(e){
     if(cloudIds[e.id]) return;
     if(syncState.del[e.id]) return;
-    if(syncState.synced[e.id]&&!syncState.up[e.id]) return; /* 對方已刪除，跟著刪 */
+    /* 雲端暫時沒回傳這筆時保留本機紀錄並重新排隊上傳，避免同步把剛記下的洗掉 */
     merged.push(e);
     syncState.up[e.id]=1; /* 本機新紀錄／第一次連接的既有紀錄，排隊上傳合併 */
   });
