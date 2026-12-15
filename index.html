@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v6）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v7）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1043,6 +1043,13 @@ function startParse(text){
   if(rows.some(function(r){return !r.hasAmount;})) showToast("沒抓到金額，補上金額就能記下");
 }
 $("parseBtn").addEventListener("click",function(){ startParse($("quickInput").value); });
+var dictTimer=null;
+$("quickInput").addEventListener("input",function(){
+  clearTimeout(dictTimer);
+  var v=this.value.trim();
+  if(!v) return;
+  dictTimer=setTimeout(function(){ if($("quickInput").value.trim()===v) startParse(v); },1400);
+});
 $("quickInput").addEventListener("keydown",function(e){ if(e.key==="Enter"){ e.preventDefault(); startParse(this.value); } });
 
 var EXAMPLES=["午餐一百二","昨天加油 800","全聯買菜 650，咖啡 60","薪水入帳五萬","貓飼料 899"];
@@ -1203,6 +1210,12 @@ function startRecognition(isRetry){
   }
 }
 $("micBtn").addEventListener("click",function(){
+  if(/iPhone|iPad|iPod/.test(navigator.userAgent)){
+    /* iOS 網頁語音辨識第二次會卡住，改用鍵盤語音輸入（系統聽寫） */
+    $("quickInput").focus();
+    setVoiceStatus("點鍵盤上的麥克風說話，說完會自動解析（v7）",true);
+    return;
+  }
   if(wantListening){ finishVoice(true); return; }
   try{ if(sessionStorage.getItem("voiceUsed")){ sessionStorage.removeItem("voiceUsed"); location.reload(); return; } }catch(e){}
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
