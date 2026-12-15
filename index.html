@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v9 12/15）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v10 12/15）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1074,7 +1074,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v9 12/15", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v10 12/15", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
@@ -1336,6 +1336,20 @@ window.addEventListener("pagehide",function(){
   wantListening=false; clearVoiceTimers();
   if(recognition) releaseRec(recognition);
 });
+
+/* 捷徑帶文字進來：網址 ?say=午餐85 → 自動填入並解析，確認後按記下 */
+(function(){
+  var said="";
+  try{ said=(new URLSearchParams(location.search).get("say")||"").trim(); }catch(e){}
+  if(!said) return;
+  try{ history.replaceState(null,"",location.pathname+location.hash); }catch(e){} /* 重新整理時不會再解析一次 */
+  setTimeout(function(){
+    $("quickInput").value=said;
+    $("transcript").textContent=said;
+    setVoiceStatus("捷徑聽到：「"+said+"」，確認一下再記下");
+    startParse(said);
+  },300);
+})();
 
 /* ================= 分頁與月份 ================= */
 document.querySelectorAll(".tabs button").forEach(function(btn){
