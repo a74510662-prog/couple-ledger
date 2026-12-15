@@ -309,6 +309,7 @@ body::before{
   border-radius:10px;padding:6px 13px;font-weight:900;min-height:40px;flex:0 0 auto;
 }
 .syncbar button:disabled{opacity:.55}
+.syncbar button.has-update{background:#6a4aa8;color:#fff;border-color:#6a4aa8}
 .sync-note{color:var(--muted);font-size:.9rem;margin:0 0 12px}
 .sync-error{color:var(--red);font-weight:700;margin:0 0 12px}
 .pwrow{display:flex;gap:8px}
@@ -487,6 +488,7 @@ body::before{
     <span class="synctext" id="syncText">尚未連接雲端帳本，紀錄只存在這台裝置</span>
     <button type="button" id="syncMainBtn">設定同步</button>
     <button type="button" id="syncSettingsBtn" hidden>設定</button>
+    <button type="button" id="appUpdateBtn" aria-label="更新到最新版網頁">更新</button>
   </div>
 
   <!-- ===== 日記本 ===== -->
@@ -523,7 +525,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v20 12/16）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v21 12/16）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1076,7 +1078,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v20 12/16", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v21 12/16", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
@@ -2460,6 +2462,42 @@ setInterval(function(){
 
 refreshSyncStatusIdle();
 if(cloudKey) syncNow();
+
+/* ================= 更新網頁 =================
+   加到主畫面的版本不會自己重新整理，所以給一顆「更新」：
+   先把本機紀錄存好、能同步就先同步，再用新網址重新載入，跳過舊的快取。
+   開啟時和切回來時會看 version.json，有新版就把按鈕標成「有新版」。 */
+var APP_VER="v21";
+(function(){
+  try{
+    var q=new URLSearchParams(location.search);
+    if(q.has("v")){ q.delete("v"); var rest=q.toString();
+      history.replaceState(null,"",location.pathname+(rest?"?"+rest:"")+location.hash); }
+  }catch(e){}
+})();
+var lastUpdateCheck=0;
+function checkForUpdate(){
+  if(Date.now()-lastUpdateCheck<10*60000) return;
+  lastUpdateCheck=Date.now();
+  fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){ return r.json(); })
+  .then(function(j){
+    var btn=$("appUpdateBtn");
+    if(j&&j.version&&j.version!==APP_VER){
+      btn.textContent="有新版"; btn.classList.add("has-update");
+    }
+  }).catch(function(){});
+}
+$("appUpdateBtn").addEventListener("click",function(){
+  var btn=this;
+  btn.disabled=true; btn.textContent="更新中…";
+  try{ persist(); persistSync(); }catch(e){}
+  var wait=cloudKey?Promise.race([syncNow(),new Promise(function(r){ setTimeout(r,8000); })]):Promise.resolve();
+  wait.catch(function(){}).then(function(){
+    location.replace(location.pathname+"?v="+Date.now()+location.hash);
+  });
+});
+setTimeout(checkForUpdate,3000);
+document.addEventListener("visibilitychange",function(){ if(!document.hidden) checkForUpdate(); });
 </script>
 </body>
 </html>
