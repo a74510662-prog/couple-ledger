@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v16 12/16）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v17 12/16）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1077,7 +1077,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v16 12/16", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v17 12/16", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
@@ -2154,31 +2154,49 @@ function throwCode(code){ var e=new Error(code); e.code=code; throw e; }
    這裡一律換回這台裝置當地的 YYYY-MM-DD，避免整批紀錄被跳過或跑到前一天 */
 function cloudDateKey(v){
   if(v instanceof Date) return isNaN(v)?"":toKey(v);
-  var s=String(v==null?"":v).trim();
+  var s=String(v==null?"":v).replace(/[^\x20-\x7e]/g," ").replace(/\s+/g," ").trim();
   if(!s) return "";
   var m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
   if(m) return m[1]+"-"+pad(+m[2])+"-"+pad(+m[3]);
-  /* "Tue Dec 15 2026 00:00:00 GMT+0800 (…)"：直接取字面上的年月日。
-     iPhone Safari 用 new Date() 解析這種字串會把年份弄錯，整批紀錄就跑到別的年份去了 */
-  m=s.match(/(?:^|\s)(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/i);
-  if(m){
-    var mi=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(m[1].toLowerCase());
-    return m[3]+"-"+pad(mi+1)+"-"+pad(+m[2]);
-  }
   /* ISO 時間（例 2026-12-14T16:00:00.000Z）換成這台裝置當地的日期 */
   if(/^\d{4}-\d{2}-\d{2}T/.test(s)){
     var d=new Date(s);
-    if(!isNaN(d)&&d.getFullYear()>2000) return toKey(d);
+    if(!isNaN(d)) return toKey(d);
+  }
+  /* "Tue Dec 15 2026 00:00:00 GMT+0800"、"Fri Dec 15 00:00:00 CST 2000" 等：
+     直接取字面上的月、日、年，不交給 Safari 的 new Date()（它會把年份讀錯）。
+     找不到年份就先填 0000，之後由 fixYear 補上 */
+  m=s.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})\b/i);
+  if(m){
+    var mi=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(m[1].slice(0,3).toLowerCase());
+    var y=s.match(/\b((?:19|20)\d{2})\b/);
+    return (y?y[1]:"0000")+"-"+pad(mi+1)+"-"+pad(+m[2]);
   }
   m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m?m[0]:"";
 }
+/* 紀錄的建立時間：試算表的「建立時間」，沒有就從 id 開頭（建立當下的時間戳）推回去 */
+function idTime(id,created){
+  var t=created?Date.parse(String(created)):NaN;
+  if(!(t>1577836800000)){ t=parseInt(String(id||"").slice(0,8),36); }
+  if(!(t>1577836800000&&t<4102444800000)) t=Date.now();
+  return t;
+}
+/* 年份明顯不對（例 2000 年、0000 年）時，改用建立那年；月日保留 */
+function fixYear(key,id,created){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
+  if(+key.slice(0,4)>=2020) return key;
+  var t=idTime(id,created), ref=new Date(t), y=ref.getFullYear();
+  var cand=y+key.slice(4);
+  if(cand>toKey(new Date(t+2*864e5))) cand=(y-1)+key.slice(4);
+  return cand;
+}
 function recordToEntry(r,idx){
   if(r&&r.id==null&&r["id"]==null) return null;
   if(r&&r.date==null&&r["日期"]!=null) r={id:r.id,date:r["日期"],type:r["類型"],category:r["分類"],
-    item:r["項目"],amount:r["金額"],owner:r["記帳者"]};
+    item:r["項目"],amount:r["金額"],owner:r["記帳者"],createdAt:r["建立時間"]};
   if(!r||!r.id||!/^[\w-]{1,100}$/.test(String(r.id))) return null;
-  var date=cloudDateKey(r.date);
+  var date=fixYear(cloudDateKey(r.date),r.id,r.createdAt||r["建立時間"]);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   var amount=Number(String(r.amount==null?"":r.amount).replace(/[,，\s$元]|NT/g,""));
   if(!(amount>0)) return null;
@@ -2195,10 +2213,24 @@ function entryToRecord(e){
   return {id:e.id,date:e.date,type:e.type,category:e.category,
     item:e.note,amount:e.amount,owner:e.owner||""};
 }
+function validDateKey(k){ return /^\d{4}-\d{2}-\d{2}$/.test(String(k))&&+String(k).slice(0,4)>=2020&&+String(k).slice(0,4)<=2100; }
+/* 修正這台裝置裡年份被讀錯的紀錄（例 2000-12-15 → 2026-12-15），只改本機顯示，不自動寫回試算表 */
+(function repairLocalYears(){
+  var fixed=0;
+  (state.entries||[]).forEach(function(e){
+    if(e&&e.date&&!validDateKey(e.date)){
+      var k=fixYear(cloudDateKey(e.date),e.id,null);
+      if(validDateKey(k)){ e.date=k; fixed++; }
+      delete syncState.up[e.id];
+    }
+  });
+  if(fixed){ persist(); persistSync(); }
+})();
 var lastCloudRaw=-1, lastCloudOk=-1, lastCloudRange="", lastCloudSample="";
 function mergeCloud(records){
-  var cloud=[], cloudIds={};
+  var cloud=[], cloudIds={}, rawIds={};
   lastCloudRaw=(records||[]).length;
+  (records||[]).forEach(function(r){ if(r&&r.id!=null) rawIds[String(r.id)]=1; });
   (records||[]).forEach(function(r,i){
     var e=recordToEntry(r,i);
     if(e&&!cloudIds[e.id]){ cloud.push(e); cloudIds[e.id]=1; }
@@ -2207,13 +2239,19 @@ function mergeCloud(records){
   state.entries.forEach(function(e){ localById[e.id]=e; });
   var merged=cloud
     .filter(function(c){ return !syncState.del[c.id]; }) /* 本機已刪、待同步刪除的先藏起來 */
-    .map(function(c){ return (syncState.up[c.id]&&localById[c.id])?localById[c.id]:c; });
+    .map(function(c){
+      var l=localById[c.id];
+      if(syncState.up[c.id]&&l&&validDateKey(l.date)) return l;
+      if(l&&!validDateKey(l.date)) delete syncState.up[c.id]; /* 本機日期壞掉的那份不要上傳蓋掉雲端 */
+      return c;
+    });
   state.entries.forEach(function(e){
     if(cloudIds[e.id]) return;
     if(syncState.del[e.id]) return;
     /* 雲端暫時沒回傳這筆時保留本機紀錄並重新排隊上傳，避免同步把剛記下的洗掉 */
     merged.push(e);
-    syncState.up[e.id]=1; /* 本機新紀錄／第一次連接的既有紀錄，排隊上傳合併 */
+    /* 雲端其實有這筆（只是這台讀不懂）就不要再上傳，免得把本機的版本寫回試算表 */
+    if(!rawIds[e.id]&&validDateKey(e.date)) syncState.up[e.id]=1; /* 本機新紀錄／第一次連接的既有紀錄，排隊上傳合併 */
   });
   lastCloudOk=cloud.length;
   /* 診斷：雲端紀錄落在哪些日期、伺服器原本給的日期長什麼樣 */
@@ -2223,14 +2261,18 @@ function mergeCloud(records){
   lastCloudRange=ds.length?(shortKey(ds[0])+(ds[ds.length-1]!==ds[0]?"–"+shortKey(ds[ds.length-1]):"")):"";
   /* 診斷：最後一筆雲端紀錄的原始日期 → 讀成哪一天、用哪個 id */
   var lastRec=(records&&records.length)?records[records.length-1]:null;
-  lastCloudSample=lastRec?(String(lastRec.date!=null?lastRec.date:lastRec["日期"]).slice(0,15)+"→"+cloudDateKey(lastRec.date!=null?lastRec.date:lastRec["日期"])):"";
+  lastCloudSample=lastRec?(JSON.stringify(String(lastRec.date!=null?lastRec.date:lastRec["日期"])).slice(0,36)+"→"+fixYear(cloudDateKey(lastRec.date!=null?lastRec.date:lastRec["日期"]),lastRec.id,lastRec.createdAt||lastRec["建立時間"])):"";
   syncState.synced=cloudIds;
   state.entries=merged;
   persist(); persistSync();
 }
 function pushPending(){
   var delIds=Object.keys(syncState.del);
-  var upEntries=state.entries.filter(function(e){ return syncState.up[e.id]; });
+  var upEntries=state.entries.filter(function(e){
+    if(!syncState.up[e.id]) return false;
+    if(!validDateKey(e.date)){ delete syncState.up[e.id]; return false; } /* 日期不對的絕不上傳 */
+    return true;
+  });
   var localIds={};
   state.entries.forEach(function(e){ localIds[e.id]=1; });
   Object.keys(syncState.up).forEach(function(id){
