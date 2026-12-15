@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v7）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v8）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1104,7 +1104,7 @@ function finishVoice(parse){
   clearVoiceTimers();
   var text=(finalTranscript||interimTranscript).trim();
   var rec=recognition; recognition=null;
-  if(rec){ try{ rec.abort(); }catch(e){ try{ rec.stop(); }catch(e2){} } }
+  if(rec){ try{ rec.stop(); }catch(e){} }
   listening=false; heardSound=false; updateMicUI();
   if(parse&&text){
     $("quickInput").value=text;
@@ -1210,12 +1210,6 @@ function startRecognition(isRetry){
   }
 }
 $("micBtn").addEventListener("click",function(){
-  if(/iPhone|iPad|iPod/.test(navigator.userAgent)){
-    /* iOS 網頁語音辨識第二次會卡住，改用鍵盤語音輸入（系統聽寫） */
-    $("quickInput").focus();
-    setVoiceStatus("點鍵盤上的麥克風說話，說完會自動解析（v7）",true);
-    return;
-  }
   if(wantListening){ finishVoice(true); return; }
   try{ if(sessionStorage.getItem("voiceUsed")){ sessionStorage.removeItem("voiceUsed"); location.reload(); return; } }catch(e){}
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
