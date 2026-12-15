@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v17 12/16）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v18 12/16）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1077,7 +1077,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v17 12/16", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v18 12/16", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
@@ -2248,10 +2248,15 @@ function mergeCloud(records){
   state.entries.forEach(function(e){
     if(cloudIds[e.id]) return;
     if(syncState.del[e.id]) return;
-    /* 雲端暫時沒回傳這筆時保留本機紀錄並重新排隊上傳，避免同步把剛記下的洗掉 */
-    merged.push(e);
-    /* 雲端其實有這筆（只是這台讀不懂）就不要再上傳，免得把本機的版本寫回試算表 */
-    if(!rawIds[e.id]&&validDateKey(e.date)) syncState.up[e.id]=1; /* 本機新紀錄／第一次連接的既有紀錄，排隊上傳合併 */
+    /* 雲端其實有這筆（只是這台讀不懂）：留著，但不要再上傳，免得把本機的版本寫回試算表 */
+    if(rawIds[e.id]){ merged.push(e); return; }
+    /* 還沒傳上去的新紀錄，或第一次連接雲端時本機原有的紀錄：保留並排隊上傳 */
+    if(syncState.up[e.id]||!syncState.last){
+      merged.push(e);
+      if(validDateKey(e.date)) syncState.up[e.id]=1;
+      return;
+    }
+    /* 已經上傳過、雲端現在沒有了 = 在別台裝置或試算表裡被刪掉：這台也一起拿掉，不再傳回去 */ /* 本機新紀錄／第一次連接的既有紀錄，排隊上傳合併 */
   });
   lastCloudOk=cloud.length;
   /* 診斷：雲端紀錄落在哪些日期、伺服器原本給的日期長什麼樣 */
