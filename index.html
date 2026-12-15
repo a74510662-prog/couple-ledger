@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v14 12/15）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v15 12/16）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1077,7 +1077,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v14 12/15", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v15 12/16", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
@@ -2155,11 +2155,21 @@ function throwCode(code){ var e=new Error(code); e.code=code; throw e; }
 function cloudDateKey(v){
   if(v instanceof Date) return isNaN(v)?"":toKey(v);
   var s=String(v==null?"":v).trim();
+  if(!s) return "";
   var m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
   if(m) return m[1]+"-"+pad(+m[2])+"-"+pad(+m[3]);
-  if(!s) return "";
-  var d=new Date(s.replace(/\s*\(.*\)\s*$/,""));
-  if(!isNaN(d)) return toKey(d);
+  /* "Tue Dec 15 2026 00:00:00 GMT+0800 (…)"：直接取字面上的年月日。
+     iPhone Safari 用 new Date() 解析這種字串會把年份弄錯，整批紀錄就跑到別的年份去了 */
+  m=s.match(/(?:^|\s)(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/i);
+  if(m){
+    var mi=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(m[1].toLowerCase());
+    return m[3]+"-"+pad(mi+1)+"-"+pad(+m[2]);
+  }
+  /* ISO 時間（例 2026-12-14T16:00:00.000Z）換成這台裝置當地的日期 */
+  if(/^\d{4}-\d{2}-\d{2}T/.test(s)){
+    var d=new Date(s);
+    if(!isNaN(d)&&d.getFullYear()>2000) return toKey(d);
+  }
   m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m?m[0]:"";
 }
@@ -2208,7 +2218,9 @@ function mergeCloud(records){
   lastCloudOk=cloud.length;
   /* 診斷：雲端紀錄落在哪些日期、伺服器原本給的日期長什麼樣 */
   var ds=cloud.map(function(c){ return c.date; }).sort();
-  lastCloudRange=ds.length?(ds[0].slice(5).replace("-","/")+(ds[ds.length-1]!==ds[0]?"–"+ds[ds.length-1].slice(5).replace("-","/"):"")):"";
+  var yr=todayKey().slice(0,4);
+  function shortKey(k){ return (k.slice(0,4)===yr?k.slice(5):k).replace(/-/g,"/"); }
+  lastCloudRange=ds.length?(shortKey(ds[0])+(ds[ds.length-1]!==ds[0]?"–"+shortKey(ds[ds.length-1]):"")):"";
   lastCloudSample=(records&&records[0])?String(records[0].date!=null?records[0].date:records[0]["日期"]).slice(0,30):"";
   syncState.synced=cloudIds;
   state.entries=merged;
