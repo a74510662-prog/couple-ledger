@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v12 12/15）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v13 12/15）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1077,7 +1077,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v12 12/15", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v13 12/15", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
@@ -2170,7 +2170,7 @@ function entryToRecord(e){
   return {id:e.id,date:e.date,type:e.type,category:e.category,
     item:e.note,amount:e.amount,owner:e.owner||""};
 }
-var lastCloudRaw=-1, lastCloudOk=-1;
+var lastCloudRaw=-1, lastCloudOk=-1, lastCloudRange="", lastCloudSample="";
 function mergeCloud(records){
   var cloud=[], cloudIds={};
   lastCloudRaw=(records||[]).length;
@@ -2191,6 +2191,10 @@ function mergeCloud(records){
     syncState.up[e.id]=1; /* 本機新紀錄／第一次連接的既有紀錄，排隊上傳合併 */
   });
   lastCloudOk=cloud.length;
+  /* 診斷：雲端紀錄落在哪些日期、伺服器原本給的日期長什麼樣 */
+  var ds=cloud.map(function(c){ return c.date; }).sort();
+  lastCloudRange=ds.length?(ds[0].slice(5).replace("-","/")+(ds[ds.length-1]!==ds[0]?"–"+ds[ds.length-1].slice(5).replace("-","/"):"")):"";
+  lastCloudSample=(records&&records[0])?String(records[0].date!=null?records[0].date:records[0]["日期"]).slice(0,30):"";
   syncState.synced=cloudIds;
   state.entries=merged;
   persist(); persistSync();
@@ -2264,7 +2268,9 @@ function syncNow(opts){
     persistSync(); renderAll();
     /* 顯示雲端傳回幾筆，方便確認連到的是不是同一本帳 */
     setSyncStatus("ok","已同步 "+fmtClock(syncState.last)+"・雲端 "+lastCloudOk+" 筆"
-      +(lastCloudRaw>lastCloudOk?"（"+(lastCloudRaw-lastCloudOk)+" 筆讀不懂）":""));
+      +(lastCloudRange?"（"+lastCloudRange+"）":"")
+      +(lastCloudRaw>lastCloudOk?"，"+(lastCloudRaw-lastCloudOk)+" 筆讀不懂":"")
+      +(lastCloudSample?"｜原始日期："+lastCloudSample:""));
     return {ok:true};
   }).catch(function(err){
     var code=(err&&err.code)?err.code:"network";
