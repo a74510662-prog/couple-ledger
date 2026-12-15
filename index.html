@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v18 12/16）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v19 12/16）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1031,7 +1031,6 @@ $("savePreviewBtn").addEventListener("click",function(){
   renderAll();
   if(typeof showEntryPage==="function") showEntryPage(added[0].date);
   var ids=added.map(function(a){return a.id;});
-  setTimeout(function(){ location.reload(); },1600); /* iOS 語音同頁只能用一次，記完自動重整才能連續說 */
   showToast("已記下 "+added.length+" 筆",function(){
     state.entries=state.entries.filter(function(e){ return ids.indexOf(e.id)<0; });
     ids.forEach(function(id){ queueDelete(id); });
@@ -1077,7 +1076,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v18 12/16", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v19 12/16", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
