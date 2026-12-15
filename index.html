@@ -4,7 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
-<link rel="icon" href="data:," />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
 <title>我們的記帳日記</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -525,7 +526,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v21 12/16）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v22 12/16）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1078,7 +1079,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v21 12/16", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v22 12/16", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
@@ -2467,7 +2468,7 @@ if(cloudKey) syncNow();
    加到主畫面的版本不會自己重新整理，所以給一顆「更新」：
    先把本機紀錄存好、能同步就先同步，再用新網址重新載入，跳過舊的快取。
    開啟時和切回來時會看 version.json，有新版就把按鈕標成「有新版」。 */
-var APP_VER="v21";
+var APP_VER="v22";
 (function(){
   try{
     var q=new URLSearchParams(location.search);
