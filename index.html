@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v8）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v9 12/15）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -1074,6 +1074,34 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
+var VOICE_VER="v9 12/15", pressCount=0, micResets=0, voiceLog=[];
+/* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
+function vlog(ev){
+  voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
+  var d=$("voiceDebug");
+  if(!d){
+    var st=$("voiceStatus");
+    if(!st||!st.parentNode||!document.createElement) return;
+    d=document.createElement("p"); d.id="voiceDebug";
+    d.style.cssText="font-size:11px;color:#999;margin:2px 0 0;word-break:break-all";
+    st.parentNode.insertBefore(d,st.nextSibling);
+  }
+  d.textContent="語音 "+VOICE_VER+"｜第"+pressCount+"次："+voiceLog.join("→");
+}
+/* iPhone 卡住時的重置：用 getUserMedia 開一下麥克風再立刻關掉，讓系統重設錄音 */
+function resetMicThen(cb){
+  var md=navigator.mediaDevices, called=false;
+  function go(){ if(called) return; called=true; cb(); }
+  if(!md||!md.getUserMedia){ go(); return; }
+  setTimeout(go,2500);
+  try{
+    md.getUserMedia({audio:true}).then(function(stream){
+      vlog("重置麥克風");
+      stream.getTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
+      setTimeout(go,300);
+    },function(err){ vlog("重置失敗:"+((err&&err.name)||"")); go(); });
+  }catch(e){ go(); }
+}
 try{ sessionStorage.removeItem("voiceUsed"); }catch(e){}
 function setVoiceStatus(msg,live){
   var el=$("voiceStatus"); el.textContent=msg; el.classList.toggle("live",!!live);
@@ -1154,17 +1182,19 @@ function startRecognition(isRetry){
   var gotAudio=false;
   rec.lang=langFallback?"cmn-Hant-TW":"zh-TW";
   rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1; /* iOS 連續模式第二次常收不到，改單句模式自動重聽 */
-  rec.onstart=function(){ if(rec===recognition) gotAudio=true; };
+  var gotSound=false;
+  rec.onstart=function(){ if(rec===recognition){ gotAudio=true; vlog("start"); } };
   rec.onaudiostart=function(){
     if(rec!==recognition||!wantListening) return;
-    gotAudio=true;
+    gotAudio=true; vlog("audio");
     listening=true; updateMicUI();
     if(!heardSound&&!finalTranscript)
       setVoiceStatus(isRetry?"正在重聽…請再說一次":"麥克風開了，請說…",true);
   };
   function onSound(){
     if(rec!==recognition||!wantListening) return;
-    gotAudio=true;
+    if(!gotSound) vlog("聲音");
+    gotAudio=true; gotSound=true;
     heardSound=true; updateMicUI();
     if(!finalTranscript) setVoiceStatus("聽到聲音了，繼續說…",true);
   }
@@ -1176,7 +1206,8 @@ function startRecognition(isRetry){
   };
   rec.onresult=function(e){
     if(rec!==recognition||!wantListening) return;
-    heardSound=true; voiceRetries=0; lastVoiceError="";
+    if(!gotSound) vlog("聲音");
+    gotSound=true; heardSound=true; voiceRetries=0; lastVoiceError="";
     var interim="";
     for(var i=e.resultIndex;i<e.results.length;i++){
       var seg=bestAlternative(e.results[i]).trim();
@@ -1197,6 +1228,7 @@ function startRecognition(isRetry){
   rec.onerror=function(e){
     if(rec!==recognition) return;
     lastVoiceError=e.error||"";
+    vlog("錯誤:"+lastVoiceError);
     if(e.error==="not-allowed"||e.error==="service-not-allowed"){
       wantListening=false; clearVoiceTimers(); listening=false; heardSound=false; updateMicUI();
       releaseRec(rec);
@@ -1217,6 +1249,7 @@ function startRecognition(isRetry){
   };
   rec.onend=function(){
     if(rec!==recognition) return;
+    vlog("end");
     clearTimeout(startWatchdog); startWatchdog=null;
     recognition=null; /* 這一個已經結束，麥克風已放開 */
     listening=false; heardSound=false;
@@ -1238,20 +1271,24 @@ function startRecognition(isRetry){
   try{
     rec.start();
     listening=true; updateMicUI();
-    /* 看門狗：3 秒內麥克風都沒真的打開（iPhone 卡住的情況），就放掉重開 */
+    /* 看門狗：開了 5 秒還完全沒收到聲音（iPhone 卡住時就是這樣），
+       放掉這一個、重置麥克風後再開；最多重置 2 次，還不行就明白告訴使用者 */
     clearTimeout(startWatchdog);
     startWatchdog=setTimeout(function(){
-      if(rec!==recognition||!wantListening||gotAudio) return;
-      voiceRetries++;
+      if(rec!==recognition||!wantListening||gotSound) return;
+      vlog(gotAudio?"5秒無聲":"5秒沒開");
       releaseRec(rec);
-      if(voiceRetries>3){
+      if(micResets>=2){
         finishVoice(false);
-        setVoiceStatus("麥克風一直沒打開，請把 App 完全關掉再開，或改用打字／鍵盤語音輸入");
+        setVoiceStatus("iPhone 的麥克風卡住了。請把這個 App 從多工畫面完全滑掉再開，或先點輸入框用鍵盤的語音輸入");
         return;
       }
-      setVoiceStatus("麥克風重新連接中…",true);
-      restartLater(200);
-    },3000);
+      micResets++;
+      setVoiceStatus("麥克風重新連接中…請稍等再說",true);
+      whenMicReleased(function(){
+        resetMicThen(function(){ if(wantListening&&!recognition) startRecognition(true); });
+      });
+    },5000);
     return true;
   }catch(e){
     releaseRec(rec);
@@ -1274,7 +1311,8 @@ $("micBtn").addEventListener("click",function(){
   }
   if(recognition) releaseRec(recognition); /* 保險：上一次若還沒關好，先關掉 */
   finalTranscript=""; interimTranscript=""; heardSound=false; lastVoiceError="";
-  voiceRetries=0; voiceRestarts=0; captureRetried=false;
+  voiceRetries=0; voiceRestarts=0; captureRetried=false; micResets=0;
+  pressCount++; voiceLog=[]; vlog(endingRec?"等上次關好":"按下");
   $("transcript").textContent="";
   wantListening=true; updateMicUI();
   setVoiceStatus("正在開啟麥克風…",true);
