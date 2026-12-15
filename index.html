@@ -1095,7 +1095,7 @@ function finishVoice(parse){
   clearVoiceTimers();
   var text=(finalTranscript||interimTranscript).trim();
   var rec=recognition; recognition=null;
-  if(rec){ try{ rec.stop(); }catch(e){} }
+  if(rec){ try{ rec.abort(); }catch(e){ try{ rec.stop(); }catch(e2){} } }
   listening=false; heardSound=false; updateMicUI();
   if(parse&&text){
     $("quickInput").value=text;
@@ -1112,7 +1112,7 @@ function startRecognition(isRetry){
   var rec=new SR();
   recognition=rec;
   rec.lang=langFallback?"cmn-Hant-TW":"zh-TW";
-  rec.interimResults=true; rec.continuous=true; rec.maxAlternatives=3;
+  rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1; /* iOS 連續模式第二次常收不到，改單句模式自動重聽 */
   rec.onaudiostart=function(){
     if(rec!==recognition||!wantListening) return;
     listening=true; updateMicUI();
@@ -1183,7 +1183,7 @@ function startRecognition(isRetry){
     clearTimeout(restartTimer);
     restartTimer=setTimeout(function(){
       if(wantListening) startRecognition(true);
-    },hasText?180:350);
+    },hasText?500:650);
   };
   try{
     rec.start();
