@@ -523,7 +523,7 @@ body::before{
         </button>
         <div>
           <p class="vtitle" id="composerTitle">用說的記帳</p>
-          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v10 12/15）</p>
+          <p class="vstatus" id="voiceStatus" aria-live="polite">點麥克風直接說，例：「午餐一百二」（v11 12/15）</p>
           <p class="transcript" id="transcript"></p>
         </div>
       </div>
@@ -750,6 +750,9 @@ function normalizeSpeech(text){
   s=s.replace(/[０-９]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); });
   s=s.replace(/[壹貳參叁肆伍陸柒捌玖拾佰仟两]/g,function(c){ return CN_FORMAL[c]||c; });
   s=s.replace(/全連/g,"全聯").replace(/小七/g,"超商");
+  /* iPhone 聽寫會把「八十五」寫成 $85、NT$1,200：拿掉幣別符號與千分位逗號 */
+  s=s.replace(/(?:NT|US)?\s*[$＄]\s*(?=\d)/gi,"");
+  s=s.replace(/(\d),(?=\d{3}(?!\d))/g,"$1");
   s=s.replace(/(\d)\s+([零一二兩三四五六七八九十百千萬億])/g,"$1$2");
   s=s.replace(/([零一二兩三四五六七八九十百千萬億])\s+(\d)/g,"$1$2");
   /* 1萬2、3千5百 這種混合寫法統一成中文數字再解析（1.2萬的 2 不動） */
@@ -1074,7 +1077,7 @@ var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
 var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
 var endingRec=null, endingTimer=null, captureRetried=false;
-var VOICE_VER="v10 12/15", pressCount=0, micResets=0, voiceLog=[];
+var VOICE_VER="v11 12/15", pressCount=0, micResets=0, voiceLog=[];
 /* 小字診斷列：顯示版本、第幾次按、這次發生了哪些事件，方便回報問題 */
 function vlog(ev){
   voiceLog.push(ev); if(voiceLog.length>12) voiceLog.shift();
@@ -2131,11 +2134,28 @@ function cloudCall(action,extra){
 function throwCode(code){ var e=new Error(code); e.code=code; throw e; }
 
 /* ---- 資料轉換與合併 ---- */
+/* 試算表的日期可能被 Google 自動轉成日期格式，傳回來變成
+   "2026-12-14T16:00:00.000Z"（UTC，台灣其實是 12/15）或 "Tue Dec 15 2026 …"，
+   這裡一律換回這台裝置當地的 YYYY-MM-DD，避免整批紀錄被跳過或跑到前一天 */
+function cloudDateKey(v){
+  if(v instanceof Date) return isNaN(v)?"":toKey(v);
+  var s=String(v==null?"":v).trim();
+  var m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
+  if(m) return m[1]+"-"+pad(+m[2])+"-"+pad(+m[3]);
+  if(!s) return "";
+  var d=new Date(s.replace(/\s*\(.*\)\s*$/,""));
+  if(!isNaN(d)) return toKey(d);
+  m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m?m[0]:"";
+}
 function recordToEntry(r,idx){
+  if(r&&r.id==null&&r["id"]==null) return null;
+  if(r&&r.date==null&&r["日期"]!=null) r={id:r.id,date:r["日期"],type:r["類型"],category:r["分類"],
+    item:r["項目"],amount:r["金額"],owner:r["記帳者"]};
   if(!r||!r.id||!/^[\w-]{1,100}$/.test(String(r.id))) return null;
-  var date=String(r.date||"").slice(0,10);
+  var date=cloudDateKey(r.date);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-  var amount=Number(r.amount);
+  var amount=Number(String(r.amount==null?"":r.amount).replace(/[,，\s$元]|NT/g,""));
   if(!(amount>0)) return null;
   var type=(r.type==="income"||r.type==="收入")?"income":"expense";
   var category=String(r.category||"").trim()||(type==="income"?"其他收入":"其他支出");
