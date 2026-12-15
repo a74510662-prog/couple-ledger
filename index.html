@@ -1066,11 +1066,15 @@ $("exampleChips").addEventListener("click",function(e){
 "use strict";
 /* ================= 語音輸入 ================= */
 /* 連續聆聽＋自動重聽：瀏覽器常因停頓或一時沒聽清就結束辨識，
-   這裡在使用者還想說話時自動重啟，說完停頓約 2 秒才解析。 */
+   這裡在使用者還想說話時自動重啟，說完停頓約 2 秒才解析。
+   iPhone（尤其從主畫面開啟）若上一次的辨識沒完全結束，下一次就收不到音，
+   所以每次結束都用 abort() 立刻放開麥克風，並等它真的結束才開下一次。 */
 var recognition=null, listening=false, wantListening=false;
 var voiceRetries=0, voiceRestarts=0, langFallback=false;
 var finalTranscript="", interimTranscript="", heardSound=false, lastVoiceError="";
-var silenceTimer=null, sessionTimer=null, restartTimer=null;
+var silenceTimer=null, sessionTimer=null, restartTimer=null, startWatchdog=null;
+var endingRec=null, endingTimer=null, captureRetried=false;
+try{ sessionStorage.removeItem("voiceUsed"); }catch(e){}
 function setVoiceStatus(msg,live){
   var el=$("voiceStatus"); el.textContent=msg; el.classList.toggle("live",!!live);
 }
@@ -1081,8 +1085,29 @@ function updateMicUI(){
   btn.setAttribute("aria-label",wantListening?"停止語音輸入並解析":"開始語音輸入");
 }
 function clearVoiceTimers(){
-  clearTimeout(silenceTimer); clearTimeout(sessionTimer); clearTimeout(restartTimer);
-  silenceTimer=sessionTimer=restartTimer=null;
+  clearTimeout(silenceTimer); clearTimeout(sessionTimer); clearTimeout(restartTimer); clearTimeout(startWatchdog);
+  silenceTimer=sessionTimer=restartTimer=startWatchdog=null;
+}
+/* 徹底關掉一個辨識物件：拿掉事件、abort() 立刻放開麥克風，記下它還在收尾 */
+function releaseRec(rec){
+  if(!rec) return;
+  if(recognition===rec) recognition=null;
+  rec.onstart=rec.onaudiostart=rec.onsoundstart=rec.onspeechstart=rec.onspeechend=rec.onresult=rec.onerror=null;
+  endingRec=rec;
+  clearTimeout(endingTimer);
+  var done=function(){ if(endingRec===rec){ endingRec=null; clearTimeout(endingTimer); endingTimer=null; } };
+  rec.onend=done;
+  endingTimer=setTimeout(done,1500); /* 萬一一直沒結束，最多等 1.5 秒 */
+  try{ rec.abort(); }catch(e){ try{ rec.stop(); }catch(e2){} done(); }
+}
+/* 等上一個辨識完全結束（最多約 1.6 秒）再做下一步 */
+function whenMicReleased(cb){
+  if(!endingRec){ cb(); return; }
+  var t0=Date.now();
+  (function poll(){
+    if(!endingRec||Date.now()-t0>1600) cb();
+    else setTimeout(poll,80);
+  })();
 }
 function bestAlternative(result){
   var best=result[0], bestScore=-1;
@@ -1098,13 +1123,11 @@ function scheduleAutoFinish(){
   silenceTimer=setTimeout(function(){ finishVoice(true); },finalTranscript?1900:4500);
 }
 function finishVoice(parse){
-  if(!wantListening && !listening) return;
-  try{ sessionStorage.setItem("voiceUsed","1"); }catch(e){}
+  if(!wantListening && !listening && !recognition) return;
   wantListening=false;
   clearVoiceTimers();
   var text=(finalTranscript||interimTranscript).trim();
-  var rec=recognition; recognition=null;
-  if(rec){ try{ rec.stop(); }catch(e){} }
+  releaseRec(recognition);
   listening=false; heardSound=false; updateMicUI();
   if(parse&&text){
     $("quickInput").value=text;
@@ -1115,21 +1138,33 @@ function finishVoice(parse){
     setVoiceStatus("沒聽清，再點一次麥克風，靠近一點、一次一句說");
   }
 }
+function restartLater(delay){
+  clearTimeout(restartTimer);
+  restartTimer=setTimeout(function(){
+    if(!wantListening) return;
+    whenMicReleased(function(){ if(wantListening&&!recognition) startRecognition(true); });
+  },delay);
+}
 function startRecognition(isRetry){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR) return false;
+  if(recognition) releaseRec(recognition); /* 絕不同時留兩個辨識物件 */
   var rec=new SR();
   recognition=rec;
+  var gotAudio=false;
   rec.lang=langFallback?"cmn-Hant-TW":"zh-TW";
   rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1; /* iOS 連續模式第二次常收不到，改單句模式自動重聽 */
+  rec.onstart=function(){ if(rec===recognition) gotAudio=true; };
   rec.onaudiostart=function(){
     if(rec!==recognition||!wantListening) return;
+    gotAudio=true;
     listening=true; updateMicUI();
     if(!heardSound&&!finalTranscript)
       setVoiceStatus(isRetry?"正在重聽…請再說一次":"麥克風開了，請說…",true);
   };
   function onSound(){
     if(rec!==recognition||!wantListening) return;
+    gotAudio=true;
     heardSound=true; updateMicUI();
     if(!finalTranscript) setVoiceStatus("聽到聲音了，繼續說…",true);
   }
@@ -1164,10 +1199,17 @@ function startRecognition(isRetry){
     lastVoiceError=e.error||"";
     if(e.error==="not-allowed"||e.error==="service-not-allowed"){
       wantListening=false; clearVoiceTimers(); listening=false; heardSound=false; updateMicUI();
+      releaseRec(rec);
       setVoiceStatus("麥克風權限被擋住了，請允許後再試，或改用打字／鍵盤語音輸入");
     }else if(e.error==="audio-capture"){
+      if(wantListening&&!captureRetried){
+        captureRetried=true; /* iPhone 卡住時常報這個，放開後重開一次通常就好 */
+        setVoiceStatus("麥克風重新連接中…",true);
+        return; /* onend 會重開 */
+      }
       wantListening=false; clearVoiceTimers(); listening=false; heardSound=false; updateMicUI();
-      setVoiceStatus("找不到可用的麥克風，請改用打字或鍵盤語音輸入");
+      releaseRec(rec);
+      setVoiceStatus("找不到可用的麥克風，請再點一次，或改用打字／鍵盤語音輸入");
     }else if(e.error==="language-not-supported"&&!langFallback){
       langFallback=true; /* onend 會用另一種中文語系重啟 */
     }
@@ -1175,6 +1217,8 @@ function startRecognition(isRetry){
   };
   rec.onend=function(){
     if(rec!==recognition) return;
+    clearTimeout(startWatchdog); startWatchdog=null;
+    recognition=null; /* 這一個已經結束，麥克風已放開 */
     listening=false; heardSound=false;
     if(!wantListening){ updateMicUI(); return; }
     var hasText=!!(finalTranscript||interimTranscript);
@@ -1188,20 +1232,31 @@ function startRecognition(isRetry){
       return;
     }
     updateMicUI();
-    if(!hasText) setVoiceStatus("沒聽清，正在重聽…請再說一次",true);
-    clearTimeout(restartTimer);
-    restartTimer=setTimeout(function(){
-      if(wantListening) startRecognition(true);
-    },hasText?500:650);
+    if(!hasText&&lastVoiceError!=="audio-capture") setVoiceStatus("沒聽清，正在重聽…請再說一次",true);
+    restartLater(hasText?500:650);
   };
   try{
     rec.start();
     listening=true; updateMicUI();
+    /* 看門狗：3 秒內麥克風都沒真的打開（iPhone 卡住的情況），就放掉重開 */
+    clearTimeout(startWatchdog);
+    startWatchdog=setTimeout(function(){
+      if(rec!==recognition||!wantListening||gotAudio) return;
+      voiceRetries++;
+      releaseRec(rec);
+      if(voiceRetries>3){
+        finishVoice(false);
+        setVoiceStatus("麥克風一直沒打開，請把 App 完全關掉再開，或改用打字／鍵盤語音輸入");
+        return;
+      }
+      setVoiceStatus("麥克風重新連接中…",true);
+      restartLater(200);
+    },3000);
     return true;
   }catch(e){
+    releaseRec(rec);
     if(wantListening&&!isRetry){
-      clearTimeout(restartTimer);
-      restartTimer=setTimeout(function(){ if(wantListening) startRecognition(true); },400);
+      restartLater(400);
       return true;
     }
     wantListening=false; clearVoiceTimers(); listening=false; heardSound=false; updateMicUI();
@@ -1211,25 +1266,37 @@ function startRecognition(isRetry){
 }
 $("micBtn").addEventListener("click",function(){
   if(wantListening){ finishVoice(true); return; }
-  try{ if(sessionStorage.getItem("voiceUsed")){ sessionStorage.removeItem("voiceUsed"); location.reload(); return; } }catch(e){}
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){
     setVoiceStatus("這個瀏覽器不支援語音辨識，請用打字，或點輸入框用鍵盤的語音輸入");
     $("quickInput").focus();
     return;
   }
+  if(recognition) releaseRec(recognition); /* 保險：上一次若還沒關好，先關掉 */
   finalTranscript=""; interimTranscript=""; heardSound=false; lastVoiceError="";
-  voiceRetries=0; voiceRestarts=0;
+  voiceRetries=0; voiceRestarts=0; captureRetried=false;
   $("transcript").textContent="";
   wantListening=true; updateMicUI();
   setVoiceStatus("正在開啟麥克風…",true);
-  if(startRecognition(false)){
-    clearTimeout(sessionTimer);
-    sessionTimer=setTimeout(function(){ finishVoice(true); },30000);
+  clearTimeout(sessionTimer);
+  sessionTimer=setTimeout(function(){ finishVoice(true); },30000);
+  if(!endingRec){
+    /* 上一次已完全結束：直接在這次點擊裡開麥克風 */
+    if(!startRecognition(false)){ clearTimeout(sessionTimer); }
+  }else{
+    whenMicReleased(function(){
+      if(wantListening&&!recognition&&!startRecognition(false)) clearTimeout(sessionTimer);
+    });
   }
 });
 document.addEventListener("visibilitychange",function(){
-  if(document.hidden&&wantListening) finishVoice(true);
+  if(!document.hidden) return;
+  if(wantListening) finishVoice(true);
+  else if(recognition) releaseRec(recognition);
+});
+window.addEventListener("pagehide",function(){
+  wantListening=false; clearVoiceTimers();
+  if(recognition) releaseRec(recognition);
 });
 
 /* ================= 分頁與月份 ================= */
