@@ -1028,6 +1028,7 @@ $("savePreviewBtn").addEventListener("click",function(){
   renderAll();
   if(typeof showEntryPage==="function") showEntryPage(added[0].date);
   var ids=added.map(function(a){return a.id;});
+  setTimeout(function(){ location.reload(); },1600); /* iOS 語音同頁只能用一次，記完自動重整才能連續說 */
   showToast("已記下 "+added.length+" 筆",function(){
     state.entries=state.entries.filter(function(e){ return ids.indexOf(e.id)<0; });
     ids.forEach(function(id){ queueDelete(id); });
